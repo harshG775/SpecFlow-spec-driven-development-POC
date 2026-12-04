@@ -16,7 +16,7 @@ export interface Position {
  */
 export function layoutNodes({ nodes, edges }: Pick<Graph, "nodes" | "edges">): Map<string, Position> {
     const dagre = new DagreGraph();
-    dagre.setGraph({ rankdir: "LR", nodesep: 24, ranksep: 120 });
+    dagre.setGraph({ rankdir: "LR", nodesep: 40, ranksep: 200 });
     for (const node of nodes) dagre.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT });
     for (const edge of edges) {
         if (edge.relation !== "wikilink" && edge.source !== edge.target) dagre.setEdge(edge.target, edge.source, {});

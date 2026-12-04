@@ -1,5 +1,5 @@
 import type { Relation } from "@specflow/core/client";
-import { BaseEdge, EdgeLabelRenderer, getBezierPath, type Edge, type EdgeProps } from "@xyflow/react";
+import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, type Edge, type EdgeProps } from "@xyflow/react";
 import { RELATION_LABELS } from "@/lib/node-style";
 import { cn } from "@/lib/utils";
 
@@ -18,7 +18,7 @@ export function RelationEdgeView({
     sourcePosition,
     targetPosition,
 }: EdgeProps<RelationEdge>) {
-    const [path, labelX, labelY] = getBezierPath({
+    const [path, labelX, labelY] = getSmoothStepPath({
         sourceX,
         sourceY,
         sourcePosition,

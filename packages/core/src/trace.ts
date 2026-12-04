@@ -1,4 +1,4 @@
-import type { Graph } from "./api";
+import type { Graph, Relation } from "./api";
 
 type Adjacency = Map<string, string[]>;
 
@@ -21,9 +21,14 @@ function walk(map: Adjacency, start: string, into: Set<string>): void {
     }
 }
 
+/** The links that make up the traceability chain. Constraints, plans, dependencies and wikilinks are not part of it. */
+const CHAIN_RELATIONS: ReadonlySet<Relation> = new Set(["criterion_of", "implements", "satisfies", "verifies"]);
+
 /**
  * The selected node plus everything upstream and downstream of it, following the chain
  * requirement -> criterion -> test -> task. Directions are never mixed, so siblings stay out.
+ * The selected node's direct neighbours through any other typed link (constraints, plans,
+ * task dependencies) are added too, but the walk does not continue through them.
  */
 export function traceChain(graph: Pick<Graph, "nodes" | "edges">, nodeId: string): Set<string> {
     const upstream: Adjacency = new Map();
@@ -35,7 +40,7 @@ export function traceChain(graph: Pick<Graph, "nodes" | "edges">, nodeId: string
 
     // The node declaring a link is always the downstream end of it.
     for (const edge of graph.edges) {
-        if (edge.relation !== "wikilink") connect(edge.target, edge.source);
+        if (CHAIN_RELATIONS.has(edge.relation)) connect(edge.target, edge.source);
     }
     // Tests and tasks only meet at a criterion; order them test -> task.
     const tests = graph.nodes.filter((node) => node.type === "test");
@@ -49,6 +54,11 @@ export function traceChain(graph: Pick<Graph, "nodes" | "edges">, nodeId: string
     const chain = new Set([nodeId]);
     walk(upstream, nodeId, chain);
     walk(downstream, nodeId, chain);
+    for (const edge of graph.edges) {
+        if (edge.relation === "wikilink") continue;
+        if (edge.source === nodeId) chain.add(edge.target);
+        if (edge.target === nodeId) chain.add(edge.source);
+    }
     return chain;
 }
 

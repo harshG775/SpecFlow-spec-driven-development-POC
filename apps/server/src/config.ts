@@ -9,6 +9,8 @@ const configSchema = z.strictObject({
     repoDir: z.string().min(1),
     agentCommand: z.string().min(1).default("claude"),
     defaultTestCommand: z.string().min(1).default("pnpm test"),
+    /** Folders in `repoDir` the agent must not change, besides the vault, which is always protected. */
+    protectedPaths: z.array(z.string().min(1)).default(["tests"]),
 });
 
 export type Config = z.infer<typeof configSchema>;

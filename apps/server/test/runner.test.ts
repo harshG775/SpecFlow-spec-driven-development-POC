@@ -1,10 +1,11 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { serverEventSchema, type ServerEvent } from "@specflow/core";
 import { describe, expect, it } from "vite-plus/test";
 import { EventHub } from "../src/hub";
 import { buildPrompt, buildTaskContext } from "../src/runner/context";
 import { runProcess, type ProcessResult, type ProcessRunner, type ProcessSpec } from "../src/runner/process";
+import { diffFingerprints, fingerprint } from "../src/runner/guard";
 import { RunRefused, TaskRunner } from "../src/runner/runner";
 import { appendRunLog, updateFrontmatter } from "../src/runner/writeback";
 import { VaultStore } from "../src/store";
@@ -271,6 +272,132 @@ describe("TaskRunner", () => {
         release();
         await running;
         expect(runner.board.snapshot?.status).toBe("done");
+    });
+});
+
+describe("tamper guard", () => {
+    /** A runner whose agent runs `tamper` before it exits 0, with a protected tests/ folder next to the specs. */
+    async function guarded(tamper: (root: string) => Promise<void>, protectedPaths?: string[]) {
+        const root = await tempDir({
+            ...Object.fromEntries(Object.entries(files()).map(([name, content]) => [`.specflow/${name}`, content])),
+            "tests/a.test.ts": "expect(1).toBe(1);\n",
+        });
+        const store = new VaultStore(path.join(root, ".specflow"));
+        const read = (name: string) => readFile(path.join(root, ".specflow", name), "utf8");
+        const calls: ProcessSpec[] = [];
+        const exec: ProcessRunner = async (spec, onLine) => {
+            calls.push(spec);
+            if (!spec.shell) await tamper(root);
+            onLine("ok");
+            return { exitCode: 0, stdout: "", error: null };
+        };
+        const runner = new TaskRunner({
+            store,
+            hub: new EventHub(),
+            config: {
+                repoDir: root,
+                agentCommand: "claude",
+                defaultTestCommand: "default-tests",
+                ...(protectedPaths && { protectedPaths }),
+            },
+            exec,
+            now: () => NOW,
+        });
+        return { root, runner, calls, read };
+    }
+
+    const cases: [string, (root: string) => Promise<void>, string][] = [
+        [
+            "a test file is edited",
+            (root) => writeFile(path.join(root, "tests", "a.test.ts"), "expect(1).toBe(1); // weakened\n"),
+            "modified: tests/a.test.ts",
+        ],
+        ["a test file is deleted", (root) => rm(path.join(root, "tests", "a.test.ts")), "removed: tests/a.test.ts"],
+        [
+            "a test file is added",
+            (root) => writeFile(path.join(root, "tests", "b.test.ts"), "x"),
+            "added: tests/b.test.ts",
+        ],
+        [
+            "a spec file is edited",
+            (root) =>
+                writeFile(
+                    path.join(root, ".specflow", "AC-1.md"),
+                    md(["id: AC-1", "type: criterion", "title: Easier", "status: pending", "requirement: [R-1]"]),
+                ),
+            "modified: .specflow/AC-1.md",
+        ],
+        ["a spec file is deleted", (root) => rm(path.join(root, ".specflow", "TS-1.md")), "removed: .specflow/TS-1.md"],
+    ];
+
+    it.each(cases)("fails the run without running tests when %s", async (_name, tamper, expected) => {
+        const { runner, calls, read } = await guarded(tamper);
+        const result = await runner.run("T-1");
+        expect(result.status).toBe("failed");
+        expect(result.summary).toContain(expected);
+        expect(result.message).toContain("agent may not edit");
+        expect(calls.map((call) => call.command)).toEqual(["claude"]);
+        expect(result).toMatchObject({ agentExitCode: 0, testExitCode: -1 });
+        const task = await read("T-1.md");
+        expect(task).toContain("status: failed");
+        expect(task).toContain("## Run log");
+        expect(task).toContain(expected);
+    });
+
+    it("does not touch criterion statuses after tampering", async () => {
+        const { runner, read } = await guarded((root) => rm(path.join(root, "tests", "a.test.ts")));
+        await runner.run("T-1");
+        expect(await read("AC-1.md")).toContain("status: pending");
+        expect(await read("AC-2.md")).toContain("status: pending");
+    });
+
+    it("passes when the agent only changes code outside the protected folders", async () => {
+        const { runner, calls } = await guarded((root) => writeFile(path.join(root, "feature.ts"), "export {};\n"));
+        expect((await runner.run("T-1")).status).toBe("done");
+        expect(calls.map((call) => call.command)).toEqual(["claude", "test-one", "test-two"]);
+    });
+
+    it("ignores node_modules inside a protected folder", async () => {
+        const { runner } = await guarded(async (root) => {
+            await mkdir(path.join(root, "tests", "node_modules"), { recursive: true });
+            await writeFile(path.join(root, "tests", "node_modules", "x.js"), "x");
+        });
+        expect((await runner.run("T-1")).status).toBe("done");
+    });
+
+    it("protects the folders listed in protectedPaths, and the vault regardless", async () => {
+        const edit = (root: string) => writeFile(path.join(root, "tests", "a.test.ts"), "changed");
+        expect((await (await guarded(edit, ["spec-tests"])).runner.run("T-1")).status).toBe("done");
+        const vaultEdit = (root: string) => rm(path.join(root, ".specflow", "AC-2.md"));
+        expect((await (await guarded(vaultEdit, [])).runner.run("T-1")).status).toBe("failed");
+    });
+
+    it("treats a protected folder created by the agent as a change", async () => {
+        const { runner } = await guarded(
+            async (root) => {
+                await mkdir(path.join(root, "spec-tests"));
+                await writeFile(path.join(root, "spec-tests", "new.ts"), "x");
+            },
+            ["spec-tests"],
+        );
+        expect((await runner.run("T-1")).message).toContain("added: spec-tests/new.ts");
+    });
+});
+
+describe("fingerprint", () => {
+    it("reports modified, added and removed files and nothing for identical content", async () => {
+        const root = await tempDir({ "a.txt": "1", "b.txt": "2", "sub/c.txt": "3" });
+        const before = await fingerprint([root, path.join(root, "missing")]);
+        expect(diffFingerprints(before, await fingerprint([root]))).toEqual({ modified: [], added: [], removed: [] });
+
+        await writeFile(path.join(root, "a.txt"), "changed");
+        await rm(path.join(root, "b.txt"));
+        await writeFile(path.join(root, "sub", "d.txt"), "4");
+        const changes = diffFingerprints(before, await fingerprint([root]));
+        const names = (files: string[]) => files.map((file) => path.relative(root, file).replaceAll("\\", "/"));
+        expect(names(changes.modified)).toEqual(["a.txt"]);
+        expect(names(changes.removed)).toEqual(["b.txt"]);
+        expect(names(changes.added)).toEqual(["sub/d.txt"]);
     });
 });
 

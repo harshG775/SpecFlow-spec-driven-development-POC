@@ -18,6 +18,7 @@ describe("config", () => {
             repoDir: path.join(root, "repo"),
             agentCommand: "claude",
             defaultTestCommand: "pnpm test",
+            protectedPaths: ["tests"],
         });
     });
 

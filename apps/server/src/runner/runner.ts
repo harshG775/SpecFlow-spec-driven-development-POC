@@ -1,9 +1,11 @@
+import path from "node:path";
 import type { ParsedFile, RunResult, TaskNode, Vault } from "@specflow/core";
 import { z } from "zod";
 import type { Config } from "../config";
 import type { EventHub } from "../hub";
 import type { VaultStore } from "../store";
 import { buildPrompt, buildTaskContext, linkedTests } from "./context";
+import { diffFingerprints, fingerprint, isTampered, type Tampering } from "./guard";
 import { runProcess, type ProcessResult, type ProcessRunner } from "./process";
 import { RunBoard } from "./run-board";
 import { appendRunLog, updateFrontmatter } from "./writeback";
@@ -22,7 +24,7 @@ export class RunRefused extends Error {
 export interface RunnerOptions {
     store: VaultStore;
     hub: EventHub;
-    config: Pick<Config, "repoDir" | "agentCommand" | "defaultTestCommand">;
+    config: Pick<Config, "repoDir" | "agentCommand" | "defaultTestCommand"> & Partial<Pick<Config, "protectedPaths">>;
     /** Replaces the real process runner. Tests use this; the server does not. */
     exec?: ProcessRunner;
     now?: () => Date;
@@ -37,6 +39,15 @@ interface TestRun {
 
 const DECIDE =
     "Tests failed. Decide whether the code or the spec is wrong: if the code is wrong, fix it (or adjust the task) and run the task again; if the spec is wrong, edit the requirement, criterion or test yourself. SpecFlow does not change specs automatically.";
+
+const describeTampering = (changes: Tampering, base: string): string =>
+    (["modified", "added", "removed"] as const)
+        .filter((kind) => changes[kind].length > 0)
+        .map(
+            (kind) =>
+                `${kind}: ${changes[kind].map((file) => path.relative(base, file).replaceAll("\\", "/")).join(", ")}`,
+        )
+        .join("; ");
 
 const agentOutputSchema = z.object({ result: z.string() });
 
@@ -151,6 +162,12 @@ export class TaskRunner {
             "--permission-mode",
             "acceptEdits",
         ];
+        // The contract (the specs and the tests) must be byte-identical after the agent has run.
+        const protectedRoots = [
+            this.options.store.root,
+            ...(config.protectedPaths ?? ["tests"]).map((dir) => path.resolve(config.repoDir, dir)),
+        ];
+        const before = await fingerprint(protectedRoots);
         board.log(
             "system",
             `Starting the agent in ${config.repoDir}: ${config.agentCommand} -p <prompt for ${task.id}> --output-format json --permission-mode acceptEdits`,
@@ -160,10 +177,15 @@ export class TaskRunner {
         );
         board.log("system", `The agent exited with code ${agent.exitCode}${agent.error ? ` (${agent.error})` : ""}`);
 
+        const tampering = diffFingerprints(before, await fingerprint(protectedRoots));
+        const tampered = isTampered(tampering);
+        if (tampered) board.log("system", `Protected files changed: ${describeTampering(tampering, config.repoDir)}`);
+
         const ran: TestRun[] = [];
         // A command that never started produced nothing to test.
         const agentStarted = !(agent.error && agent.exitCode === -1 && agent.stdout === "");
-        for (const command of agentStarted ? commands : []) {
+        // Tests are not run after tampering: their result would not mean anything.
+        for (const command of agentStarted && !tampered ? commands : []) {
             board.log("system", `Running tests: ${command}`);
             const outcome = await exec({ command, cwd: config.repoDir, shell: true }, (line) =>
                 board.log("test", line),
@@ -175,20 +197,27 @@ export class TaskRunner {
             ran.push({ command, exitCode: outcome.exitCode });
         }
 
-        const testsPassed = agentStarted && ran.every((test) => test.exitCode === 0);
+        const testsPassed = agentStarted && !tampered && ran.every((test) => test.exitCode === 0);
         const status = agent.exitCode === 0 && testsPassed ? "done" : "failed";
-        const summary = summarise(agent, ran);
+        const changed = describeTampering(tampering, config.repoDir);
+        const summary = tampered
+            ? `The agent changed protected files (${changed}), so the run failed and the tests were not run.`
+            : summarise(agent, ran);
         const failures: string[] = [];
-        if (!agentStarted)
+        if (tampered)
+            failures.push(
+                `${summary} The specs and tests are the contract and the agent may not edit them. SpecFlow did not revert the changes; review them (for example with git diff), restore them, and run the task again.`,
+            );
+        else if (!agentStarted)
             failures.push(`The agent could not start (${agent.error}). Check agentCommand in specflow.config.json.`);
         else if (agent.exitCode !== 0)
             failures.push(`The agent exited with code ${agent.exitCode}; read the log for details.`);
-        if (agentStarted && !testsPassed) failures.push(DECIDE);
+        if (agentStarted && !tampered && !testsPassed) failures.push(DECIDE);
 
         const result: RunResult = {
             status,
             agentExitCode: agent.exitCode,
-            testExitCode: ran.find((test) => test.exitCode !== 0)?.exitCode ?? (agentStarted ? 0 : -1),
+            testExitCode: ran.find((test) => test.exitCode !== 0)?.exitCode ?? (agentStarted && !tampered ? 0 : -1),
             summary,
             message: status === "done" ? `${task.id} is done. ${summary}` : failures.join(" "),
         };

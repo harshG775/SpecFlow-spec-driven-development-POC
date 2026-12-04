@@ -1,23 +1,22 @@
 {
-  "name": "@specflow/server",
-  "version": "0.1.0",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "start": "tsx src/index.ts",
-    "typecheck": "tsc -p tsconfig.json"
-  },
-  "dependencies": {
-    "@hono/node-server": "^2.1.11",
-    "@specflow/core": "workspace:*",
-    "chokidar": "^5.0.0",
-    "hono": "^4.13.23",
-    "yaml": "^2.9.1",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@types/node": "^22.20.7",
-    "tsx": "^4.23.15"
-  }
+    "name": "@specflow/server",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "vpx --watch src/index.ts",
+        "start": "vpx src/index.ts",
+        "typecheck": "tsc -p tsconfig.json"
+    },
+    "dependencies": {
+        "@hono/node-server": "^2.1.11",
+        "@specflow/core": "workspace:*",
+        "chokidar": "^5.0.0",
+        "hono": "^4.13.23",
+        "yaml": "^2.9.1",
+        "zod": "^4.6.7"
+    },
+    "devDependencies": {
+        "@types/node": "^22.20.7"
+    }
 }

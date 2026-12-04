@@ -1,13 +1,13 @@
-import type { MiddlewareHandler } from 'hono';
+import type { MiddlewareHandler } from "hono";
 
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 function isLocal(url: string): boolean {
-  try {
-    return LOCAL_HOSTS.has(new URL(url).hostname);
-  } catch {
-    return false;
-  }
+    try {
+        return LOCAL_HOSTS.has(new URL(url).hostname);
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -15,9 +15,9 @@ function isLocal(url: string): boolean {
  * the Host check stops DNS rebinding, the Origin check stops cross-site POSTs.
  */
 export const localOnly: MiddlewareHandler = async (c, next) => {
-  const origin = c.req.header('origin');
-  if (!isLocal(c.req.url) || (origin !== undefined && !isLocal(origin))) {
-    return c.json({ error: 'SpecFlow only accepts requests from this machine' }, 403);
-  }
-  await next();
+    const origin = c.req.header("origin");
+    if (!isLocal(c.req.url) || (origin !== undefined && !isLocal(origin))) {
+        return c.json({ error: "SpecFlow only accepts requests from this machine" }, 403);
+    }
+    await next();
 };

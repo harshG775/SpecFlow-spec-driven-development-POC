@@ -12,7 +12,7 @@ typed specs -> traceability graph -> coverage checks -> run a task with an agent
 
 ## Setup
 
-You need Node 22.12 or newer and pnpm. Use WSL (Debian) or any POSIX shell. The `claude` CLI has to be installed and
+You need Node 22.18 or newer (22.18+, 24.11+ or 26+) and pnpm. Use WSL (Debian) or any POSIX shell. The `claude` CLI has to be installed and
 logged in, and on the `PATH` of the shell that runs the server.
 
 ```sh
@@ -21,7 +21,13 @@ pnpm --dir examples/target-repo install   # the repo the agent works in has its 
 pnpm dev                                  # API on 127.0.0.1:4317, web app on http://localhost:5173
 ```
 
-Other commands: `pnpm typecheck`, `pnpm test`, `pnpm lint`, `pnpm build` (web app).
+The workspace uses [Vite+](https://viteplus.dev). The `vite-plus` dev dependency provides the `vp` CLI, so the
+scripts below work without a global install; with the global `vp` you can also call `vp check`, `vp test` and so on
+directly.
+
+Other commands: `pnpm typecheck`, `pnpm test` (Vitest), `pnpm lint` (Oxlint, type-aware), `pnpm fmt` (Oxfmt),
+`pnpm check` (format, lint and types in one go), `pnpm build` (web app). Tool settings live in the root
+`vite.config.ts`. `examples/` is left out of lint and format because it is a separate project.
 
 `SPECFLOW_PORT` changes the API port (the web dev server proxy reads it too) and `SPECFLOW_CONFIG` points at a
 different config file.

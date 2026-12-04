@@ -18,6 +18,9 @@ describe("config", () => {
             repoDir: path.join(root, "repo"),
             agentCommand: "claude",
             defaultTestCommand: "pnpm test",
+            protectedPaths: ["tests"],
+            allowedTools: ["Bash(pnpm test*)", "Bash(pnpm typecheck*)"],
+            timeoutSeconds: 900,
         });
     });
 

@@ -9,6 +9,10 @@ const configSchema = z.strictObject({
     repoDir: z.string().min(1),
     agentCommand: z.string().min(1).default("claude"),
     defaultTestCommand: z.string().min(1).default("pnpm test"),
+    /** Shell commands the agent may run itself, in Claude Code permission syntax. Everything else is denied in headless mode. */
+    allowedTools: z.array(z.string().min(1)).default(["Bash(pnpm test*)", "Bash(pnpm typecheck*)"]),
+    /** The agent and each test command are killed after this many seconds. */
+    timeoutSeconds: z.number().int().positive().default(900),
     /** Folders in `repoDir` the agent must not change, besides the vault, which is always protected. */
     protectedPaths: z.array(z.string().min(1)).default(["tests"]),
 });

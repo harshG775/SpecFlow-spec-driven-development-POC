@@ -14,6 +14,7 @@ const config = await loadConfig(configFile);
 const store = new VaultStore(config.vaultDir);
 const hub = new EventHub();
 const runner = new TaskRunner({ store, hub, config });
+for (const id of await runner.recoverInterrupted()) console.log(`  ${id} was left running; marked failed`);
 await watchVault(store, hub);
 
 serve({ fetch: createApp({ store, hub, runner }).fetch, port, hostname: "127.0.0.1" }, () => {

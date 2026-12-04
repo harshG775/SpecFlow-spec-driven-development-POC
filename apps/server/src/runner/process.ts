@@ -7,6 +7,10 @@ export interface ProcessSpec {
     args?: string[];
     cwd: string;
     shell?: boolean;
+    /** Written to stdin, which is then closed. Without it stdin is closed empty. */
+    input?: string;
+    /** The process is killed after this long. */
+    timeoutMs?: number;
 }
 
 export interface ProcessResult {
@@ -15,6 +19,8 @@ export interface ProcessResult {
     stdout: string;
     /** Set when the process could not start or was ended by a signal. */
     error: string | null;
+    /** True when the process was killed for exceeding `timeoutMs`. */
+    timedOut?: boolean;
 }
 
 /** Runs a process to completion, calling `onLine` for every line on stdout or stderr. */
@@ -26,16 +32,39 @@ const MAX_CAPTURED_STDOUT = 1_000_000;
 export const runProcess: ProcessRunner = (spec, onLine) =>
     new Promise((resolve) => {
         const child = spec.shell
-            ? spawn(spec.command, { cwd: spec.cwd, stdio: ["ignore", "pipe", "pipe"], shell: true })
-            : spawn(spec.command, spec.args ?? [], { cwd: spec.cwd, stdio: ["ignore", "pipe", "pipe"] });
+            ? spawn(spec.command, { cwd: spec.cwd, stdio: ["pipe", "pipe", "pipe"], shell: true })
+            : spawn(spec.command, spec.args ?? [], { cwd: spec.cwd, stdio: ["pipe", "pipe", "pipe"] });
 
         let stdout = "";
         let settled = false;
+        let timedOut = false;
+        const timer =
+            spec.timeoutMs === undefined
+                ? undefined
+                : setTimeout(() => {
+                      timedOut = true;
+                      child.kill();
+                  }, spec.timeoutMs);
         const finish = (exitCode: number, error: string | null) => {
             if (settled) return;
             settled = true;
-            resolve({ exitCode, stdout, error });
+            clearTimeout(timer);
+            resolve(
+                timedOut
+                    ? {
+                          exitCode: -1,
+                          stdout,
+                          error: `timed out after ${Math.round((spec.timeoutMs ?? 0) / 1000)} seconds`,
+                          timedOut,
+                      }
+                    : { exitCode, stdout, error },
+            );
         };
+
+        // Stdin is closed at once when there is no input, so a command that reads it sees end of file.
+        // A process that exits without reading its input is reported by its exit code, not by this error.
+        child.stdin.on("error", () => undefined);
+        child.stdin.end(spec.input);
 
         child.stdout.setEncoding("utf8");
         child.stderr.setEncoding("utf8");

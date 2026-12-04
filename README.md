@@ -40,8 +40,10 @@ different config file.
 | --- | --- |
 | `vaultDir` | Folder of spec markdown files. By convention this is `.specflow/` at the root of the project the specs describe, as in the example |
 | `repoDir` | Repository the agent works in and the tests run in |
-| `agentCommand` | Executable started as `<agentCommand> -p "<prompt>" --output-format json --permission-mode acceptEdits` |
+| `agentCommand` | Executable started as `<agentCommand> -p --output-format json --permission-mode acceptEdits --allowedTools …`, with the prompt on stdin |
 | `defaultTestCommand` | Used when a task has no linked tests |
+| `allowedTools` | Shell commands the agent may run itself, in Claude Code permission syntax, passed as `--allowedTools` (default `Bash(pnpm test*)`, `Bash(pnpm typecheck*)`). Without this, headless mode denies every shell command and the agent works blind |
+| `timeoutSeconds` | The agent and each test command are killed after this long (default 900) |
 | `protectedPaths` | Folders in `repoDir` the agent must not change (default `["tests"]`). The vault is always protected as well. See the tamper guard below |
 
 ## Layout
@@ -101,12 +103,12 @@ The API only accepts requests whose Host and Origin are local, because it runs c
    apply to its requirements), the plan covering its requirements, and the tests that verify its criteria.
 3. Sets the task to `running`.
 4. Hashes every file under the vault and under each `protectedPaths` folder (SHA-256, `node_modules` skipped).
-5. Starts the agent in `repoDir` with an argument array, no shell. Its output streams to the log.
+5. Starts the agent in `repoDir` with an argument array, no shell, and the prompt on stdin. Its output streams to the log. After `timeoutSeconds` it is killed and the run fails without running tests.
 6. Hashes the same files again. If any file was modified, added or removed, the run **fails**: the tests are not run,
    no criterion status changes, and the task gets `failed` with the list of changed files in its run log. SpecFlow does
    not revert anything, so review the changes (for example with `git diff`), restore them and run the task again.
 7. Otherwise runs the linked test commands (or `defaultTestCommand`) through the shell in `repoDir`, streaming their output.
-8. Writes back: task `status` (`done` only if the agent exited 0 and every test passed), `lastRun`, the status of each
+8. Writes back: task `status` (`done` only if the agent exited 0, did not report `is_error`, and every test passed), `lastRun`, the status of each
    criterion verified by a test that ran (`passing` only if every such test passed), and a dated entry under
    `## Run log` in the task body. Comments and formatting in the frontmatter are preserved.
 9. If tests fail, the result says to decide whether the code or the spec is wrong. SpecFlow never edits requirements,
@@ -141,10 +143,11 @@ covered. Saving a spec from the web UI while a run is in progress also counts as
 - Link fields that point at a node of the wrong type are broken references.
 - The context sent to the agent also lists the tests that will check the work, so it knows what has to pass.
 - `--permission-mode acceptEdits` lets the agent edit files but not run shell commands; the tests run from the server.
-- A task is `done` only when the agent exits 0 and the tests pass. If the agent cannot start, no tests run.
+- A task is `done` only when the agent exits 0 without `is_error` and the tests pass. If the agent cannot start, no tests run.
 - With the vault inside `repoDir`, the agent can see and edit the specs and tests. The prompt tells it not to; the
   tamper guard detects it after the run and fails the run (it does not prevent it or undo it).
 - The agent is started with the executable name from the config and no shell, so on Windows run SpecFlow from WSL.
+- On startup, any task still `running` (the server stopped mid-run) is set to `failed` with a note in its run log.
 - The agent's JSON `result` message is added to the run log entry (cut to 240 characters).
 
 ## Next steps
@@ -153,8 +156,9 @@ Deliberately left out of the POC:
 
 - Preventing edits to the specs and tests instead of only detecting them, for example with a permission rule that denies
   edits to `.specflow/` and `tests/`, or by reverting protected files after a failed guard check.
-- A time limit and a Cancel button for runs. A hung agent blocks the runner until the server restarts.
-- Recovery of tasks left in `running` if the server stops mid-run. They can be run again, or reset by hand.
+- A Cancel button for runs. A run can only end by finishing or hitting `timeoutSeconds`.
+- Making `POST /api/tasks/:id/run` answer `202` at once instead of when the run ends (the UI already follows progress over SSE).
+- Running each task on a git branch or worktree with an approve or reject step, instead of editing the working tree directly.
 - Streaming the agent's activity: `--output-format json` only prints once, at the end. `stream-json` would show progress.
 - Updating requirement statuses (`implemented`, `verified`) and test statuses from run results.
 - Running independent tasks in parallel.

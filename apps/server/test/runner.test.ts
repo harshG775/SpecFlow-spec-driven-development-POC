@@ -6,7 +6,7 @@ import { EventHub } from "../src/hub";
 import { buildPrompt, buildTaskContext } from "../src/runner/context";
 import { runProcess, type ProcessResult, type ProcessRunner, type ProcessSpec } from "../src/runner/process";
 import { diffFingerprints, fingerprint } from "../src/runner/guard";
-import { RunRefused, TaskRunner } from "../src/runner/runner";
+import { RunRefused, TaskRunner, type RunnerOptions } from "../src/runner/runner";
 import { appendRunLog, updateFrontmatter } from "../src/runner/writeback";
 import { VaultStore } from "../src/store";
 import { md, tempDir } from "./helpers";
@@ -69,6 +69,7 @@ async function setup(
     taskStatus = "todo",
     codes: Record<string, number | ProcessResult> = {},
     override?: ProcessRunner,
+    extraConfig: Partial<RunnerOptions["config"]> = {},
 ) {
     const root = await tempDir(files(taskStatus));
     const store = new VaultStore(root);
@@ -79,7 +80,7 @@ async function setup(
     const runner = new TaskRunner({
         store,
         hub,
-        config: { repoDir: root, agentCommand: "claude", defaultTestCommand: "default-tests" },
+        config: { repoDir: root, agentCommand: "claude", defaultTestCommand: "default-tests", ...extraConfig },
         exec: override ?? fake.exec,
         now: () => NOW,
     });
@@ -163,6 +164,10 @@ describe("TaskRunner", () => {
         expect(agent?.args).toEqual(
             expect.arrayContaining(["--output-format", "json", "--permission-mode", "acceptEdits"]),
         );
+        // The prompt travels on stdin, not as an argument.
+        expect(agent?.input).toContain("# T-1: First");
+        expect(agent?.args?.some((arg) => arg.includes("T-1: First"))).toBe(false);
+        expect(fake.calls.every((call) => call.timeoutMs === 900_000)).toBe(true);
         expect(agent?.shell).toBeUndefined();
         expect(fake.calls.slice(1).every((call) => call.shell === true)).toBe(true);
 
@@ -272,6 +277,66 @@ describe("TaskRunner", () => {
         release();
         await running;
         expect(runner.board.snapshot?.status).toBe("done");
+    });
+});
+
+describe("agent hardening", () => {
+    it("lets the agent run the configured commands", async () => {
+        const { runner, fake } = await setup("todo", {}, undefined, { allowedTools: ["Bash(pnpm test*)", "Edit"] });
+        await runner.run("T-1");
+        const args = fake.calls[0]?.args ?? [];
+        expect(args[args.indexOf("--allowedTools") + 1]).toBe("Bash(pnpm test*),Edit");
+    });
+
+    it("does not pass --allowedTools when none are configured", async () => {
+        const { runner, fake } = await setup("todo", {}, undefined, { allowedTools: [] });
+        await runner.run("T-1");
+        expect(fake.calls[0]?.args).not.toContain("--allowedTools");
+    });
+
+    it("fails a run whose agent exits 0 but reports is_error, and still runs the tests", async () => {
+        const { runner, fake, read } = await setup("todo", {
+            agent: {
+                exitCode: 0,
+                stdout: '{"is_error":true,"result":"Reached the maximum number of turns."}',
+                error: null,
+            },
+        });
+        const result = await runner.run("T-1");
+        expect(result).toMatchObject({ status: "failed", agentExitCode: 0, testExitCode: 0 });
+        expect(result.message).toContain("reported an error: Reached the maximum number of turns.");
+        expect(fake.calls).toHaveLength(3);
+        expect(await read("T-1.md")).toContain("status: failed");
+    });
+
+    it("treats is_error: false as a normal result", async () => {
+        const { runner } = await setup("todo", {
+            agent: { exitCode: 0, stdout: '{"is_error":false,"result":"ok"}', error: null },
+        });
+        expect((await runner.run("T-1")).status).toBe("done");
+    });
+
+    it("fails a timed-out agent without running tests and says how to raise the limit", async () => {
+        const { runner, fake, read } = await setup("todo", {
+            agent: { exitCode: -1, stdout: "", error: "timed out after 900 seconds", timedOut: true },
+        });
+        const result = await runner.run("T-1");
+        expect(fake.calls).toHaveLength(1);
+        expect(result.status).toBe("failed");
+        expect(result.message).toContain("timed out after 900 seconds");
+        expect(result.message).toContain("timeoutSeconds");
+        expect(result.message).not.toContain("could not start");
+        expect(await read("T-1.md")).toContain("status: failed");
+    });
+
+    it("marks tasks left running by a stopped server as failed, and leaves the rest alone", async () => {
+        const { runner, read } = await setup("running");
+        expect(await runner.recoverInterrupted()).toEqual(["T-1"]);
+        const task = await read("T-1.md");
+        expect(task).toContain("status: failed");
+        expect(task).toContain("The server stopped while this task was running");
+        expect(await read("T-2.md")).toContain("status: todo");
+        expect(await runner.recoverInterrupted()).toEqual([]);
     });
 });
 
@@ -433,6 +498,23 @@ describe("runProcess", () => {
         );
         expect(result).toMatchObject({ exitCode: 0 });
         expect(result.stdout).toContain("eof");
+    });
+
+    it("passes input on stdin", async () => {
+        const script = 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(d.toUpperCase()))';
+        const result = await runProcess(
+            { command: process.execPath, args: ["-e", script], cwd: process.cwd(), input: "hello" },
+            () => undefined,
+        );
+        expect(result.stdout.trim()).toBe("HELLO");
+    });
+
+    it("kills a process that runs past its timeout", async () => {
+        const result = await runProcess(
+            { command: process.execPath, args: ["-e", "setInterval(()=>{},1000)"], cwd: process.cwd(), timeoutMs: 200 },
+            () => undefined,
+        );
+        expect(result).toMatchObject({ exitCode: -1, timedOut: true, error: "timed out after 0 seconds" });
     });
 
     it("reports a command that cannot start", async () => {

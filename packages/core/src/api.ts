@@ -60,39 +60,10 @@ export const nodeUpdateSchema = z.object({
   baseRaw: z.string().optional(),
 });
 
-export const runResultSchema = z.object({
-  taskId: z.string(),
-  status: z.enum(['done', 'failed']),
-  agentExitCode: z.number().int(),
-  testExitCode: z.number().int(),
-  criteria: z.record(z.string(), z.enum(['passing', 'failing'])),
-  message: z.string(),
-});
-
-export const logEntrySchema = z.object({
-  taskId: z.string(),
-  stream: z.enum(['stdout', 'stderr', 'system']),
-  text: z.string(),
-});
-
 export const serverEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('graph'), graph: graphSchema }),
-  z.object({
-    type: z.literal('snapshot'),
-    runningTaskId: z.string().nullable(),
-    log: z.array(logEntrySchema),
-  }),
-  z.object({ type: z.literal('run-started'), taskId: z.string() }),
-  z.object({ type: z.literal('log'), entry: logEntrySchema }),
-  z.object({ type: z.literal('run-finished'), result: runResultSchema }),
-  z.object({ type: z.literal('run-error'), taskId: z.string(), message: z.string() }),
   z.object({ type: z.literal('ping') }),
 ]);
-
-export const apiErrorSchema = z.object({
-  error: z.string(),
-  issues: z.array(issueSchema).optional(),
-});
 
 export type Issue = z.infer<typeof issueSchema>;
 export type IssueCode = Issue['code'];
@@ -101,6 +72,4 @@ export type Edge = z.infer<typeof edgeSchema>;
 export type Graph = z.infer<typeof graphSchema>;
 export type NodeDetail = z.infer<typeof nodeDetailSchema>;
 export type NodeUpdate = z.infer<typeof nodeUpdateSchema>;
-export type RunResult = z.infer<typeof runResultSchema>;
-export type LogEntry = z.infer<typeof logEntrySchema>;
 export type ServerEvent = z.infer<typeof serverEventSchema>;

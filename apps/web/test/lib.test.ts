@@ -1,6 +1,7 @@
 import type { Edge, SpecNode } from '@specflow/core/client';
 import { describe, expect, it } from 'vitest';
 import { groupNodes, matchesQuery } from '../src/lib/filter';
+import { edgeEmphasis } from '../src/lib/highlight';
 import { layoutNodes } from '../src/lib/layout';
 
 const requirement = (id: string, title = id): SpecNode => ({
@@ -67,5 +68,31 @@ describe('layoutNodes', () => {
       edges: [edge('R-1', 'R-2', 'depends_on'), edge('R-2', 'R-1', 'depends_on')],
     });
     expect(positions.size).toBe(2);
+  });
+});
+
+describe('edgeEmphasis', () => {
+  const chain = new Set(['R-1', 'AC-1']);
+
+  it('changes nothing without a selection', () => {
+    expect(edgeEmphasis(null, edge('AC-1', 'R-1', 'criterion_of'))).toEqual({
+      dimmed: false,
+      highlighted: false,
+    });
+  });
+
+  it('highlights typed links inside the chain, keeps wikilinks plain and dims the rest', () => {
+    expect(edgeEmphasis(chain, edge('AC-1', 'R-1', 'criterion_of'))).toEqual({
+      dimmed: false,
+      highlighted: true,
+    });
+    expect(edgeEmphasis(chain, edge('AC-1', 'R-1', 'wikilink'))).toEqual({
+      dimmed: false,
+      highlighted: false,
+    });
+    expect(edgeEmphasis(chain, edge('AC-2', 'R-1', 'criterion_of'))).toEqual({
+      dimmed: true,
+      highlighted: false,
+    });
   });
 });

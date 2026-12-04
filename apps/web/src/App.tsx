@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { GraphCanvas } from './components/graph-canvas';
+import { Header } from './components/header';
+import { IssuesPanel } from './components/issues-panel';
 import { NodeList } from './components/node-list';
 import { NodePanel } from './components/node-panel';
 import { useServerEvents } from './lib/use-server-events';
@@ -18,12 +20,16 @@ export function App() {
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
+      <Header graph={graph} connected={connected} />
       <div className="flex min-h-0 flex-1">
         <aside className="w-72 shrink-0 border-r border-border">
           <NodeList nodes={graph.nodes} selectedId={selectedId} onSelect={setSelectedId} />
         </aside>
-        <main className="min-w-0 flex-1">
-          <GraphCanvas graph={graph} selectedId={selectedId} onSelect={setSelectedId} />
+        <main className="flex min-w-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1">
+            <GraphCanvas graph={graph} selectedId={selectedId} onSelect={setSelectedId} />
+          </div>
+          <IssuesPanel issues={graph.issues} selectedId={selectedId} onSelect={setSelectedId} />
         </main>
         <aside className="w-[28rem] shrink-0 border-l border-border">
           <NodePanel id={selectedId} graph={graph} onSelect={setSelectedId} />

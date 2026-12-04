@@ -38,7 +38,7 @@ different config file.
 
 | Key | Meaning |
 | --- | --- |
-| `vaultDir` | Folder of spec markdown files |
+| `vaultDir` | Folder of spec markdown files. By convention this is `.specflow/` at the root of the project the specs describe, as in the example |
 | `repoDir` | Repository the agent works in and the tests run in |
 | `agentCommand` | Executable started as `<agentCommand> -p "<prompt>" --output-format json --permission-mode acceptEdits` |
 | `defaultTestCommand` | Used when a task has no linked tests |
@@ -50,8 +50,7 @@ different config file.
 | `packages/core` | Zod schemas, parser, graph builder, validators, trace and coverage. No I/O framework. `@specflow/core/client` is the browser-safe entry point |
 | `apps/server` | Hono API, file watching, SSE, task runner |
 | `apps/web` | Vite, React, Tailwind and shadcn/ui, React Flow canvas |
-| `examples/vault` | The password-reset vault |
-| `examples/target-repo` | A small TypeScript project whose tests fail until the agent implements the tasks |
+| `examples/target-repo` | A small TypeScript project whose tests fail until the agent implements the tasks. Its `.specflow/` folder is the password-reset vault, so specs and code live together |
 
 ## Data model
 
@@ -114,7 +113,7 @@ The API only accepts requests whose Host and Origin are local, because it runs c
    tests, 0 of 4 tasks done. The issues panel lists two warnings: `R-3` has no criterion and `AC-5` has no test.
 2. Click a warning. The node is selected, and its upstream and downstream chain stay bright while the rest fades.
    Click `AC-4` to see `R-2`, its two tests and the tasks that satisfy it.
-3. Click `R-3`, add a criterion in a new file (for example `examples/vault/criteria/AC-6.md` with `requirement: [R-3]`)
+3. Click `R-3`, add a criterion in a new file (for example `examples/target-repo/.specflow/criteria/AC-6.md` with `requirement: [R-3]`)
    in your editor. The graph updates on its own. Or edit an existing file in the right panel and press Save.
 4. Select `T-2`. **Run task** is disabled because it waits for `T-1`. Select `T-1` and run it. The node pulses while
    the agent works, the log streams in the panel, and then the tests run.
@@ -134,6 +133,8 @@ The API only accepts requests whose Host and Origin are local, because it runs c
 - The context sent to the agent also lists the tests that will check the work, so it knows what has to pass.
 - `--permission-mode acceptEdits` lets the agent edit files but not run shell commands; the tests run from the server.
 - A task is `done` only when the agent exits 0 and the tests pass. If the agent cannot start, no tests run.
+- With the vault inside `repoDir`, the agent can see the specs. The prompt tells it not to change them, but nothing
+  enforces that (see Next steps).
 - The agent is started with the executable name from the config and no shell, so on Windows run SpecFlow from WSL.
 - The agent's JSON `result` message is added to the run log entry (cut to 240 characters).
 
@@ -141,6 +142,7 @@ The API only accepts requests whose Host and Origin are local, because it runs c
 
 Deliberately left out of the POC:
 
+- Making the spec folder read-only for the agent, for example with a permission rule that denies edits to `.specflow/`.
 - A time limit and a Cancel button for runs. A hung agent blocks the runner until the server restarts.
 - Recovery of tasks left in `running` if the server stops mid-run. They can be run again, or reset by hand.
 - Streaming the agent's activity: `--output-format json` only prints once, at the end. `stream-json` would show progress.

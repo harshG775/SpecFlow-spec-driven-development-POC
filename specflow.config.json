@@ -1,5 +1,5 @@
 {
-    "vaultDir": "examples/vault",
+    "vaultDir": "examples/target-repo/.specflow",
     "repoDir": "examples/target-repo",
     "agentCommand": "claude",
     "defaultTestCommand": "pnpm test"

@@ -7,7 +7,7 @@ import { NodePanel } from './components/node-panel';
 import { useServerEvents } from './lib/use-server-events';
 
 export function App() {
-  const { graph, connected } = useServerEvents();
+  const { graph, run, connected } = useServerEvents();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   if (!graph) {
@@ -32,7 +32,7 @@ export function App() {
           <IssuesPanel issues={graph.issues} selectedId={selectedId} onSelect={setSelectedId} />
         </main>
         <aside className="w-[28rem] shrink-0 border-l border-border">
-          <NodePanel id={selectedId} graph={graph} onSelect={setSelectedId} />
+          <NodePanel id={selectedId} graph={graph} run={run} onSelect={setSelectedId} />
         </aside>
       </div>
     </div>

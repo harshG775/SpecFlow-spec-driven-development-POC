@@ -1,17 +1,19 @@
-import type { Graph } from '@specflow/core/client';
+import type { Graph, RunSnapshot } from '@specflow/core/client';
 import { TYPE_STYLES } from '@/lib/node-style';
 import { cn } from '@/lib/utils';
 import { NodeEditor } from './node-editor';
 import { NodeSummary } from './node-summary';
+import { RunPanel } from './run-panel';
 import { StatusBadge } from './status-badge';
 
 interface NodePanelProps {
   id: string | null;
   graph: Graph;
+  run: RunSnapshot | null;
   onSelect: (id: string) => void;
 }
 
-export function NodePanel({ id, graph, onSelect }: NodePanelProps) {
+export function NodePanel({ id, graph, run, onSelect }: NodePanelProps) {
   if (!id) {
     return <p className="p-4 text-sm text-muted-foreground">Select a node to see and edit its file.</p>;
   }
@@ -44,6 +46,7 @@ export function NodePanel({ id, graph, onSelect }: NodePanelProps) {
           </div>
         )}
       </div>
+      {spec?.type === 'task' && <RunPanel key={id} task={spec} graph={graph} run={run} />}
       <NodeEditor key={id} id={id} graph={graph} />
     </div>
   );

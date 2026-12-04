@@ -66,9 +66,37 @@ export const apiErrorSchema = z.object({
   issues: z.array(issueSchema).optional(),
 });
 
+/** The newest log lines kept per run, on the server and in the browser. */
+export const MAX_LOG_LINES = 2000;
+
+export const logLineSchema = z.object({
+  stream: z.enum(['system', 'agent', 'test']),
+  text: z.string(),
+});
+
+export const runResultSchema = z.object({
+  status: z.enum(['done', 'failed']),
+  agentExitCode: z.number().int(),
+  testExitCode: z.number().int(),
+  /** One factual line, also written to the task's `lastRun`. */
+  summary: z.string(),
+  /** What the user should do next. After a failure it asks them to decide whether the code or the spec is wrong. */
+  message: z.string(),
+});
+
+export const runSnapshotSchema = z.object({
+  taskId: z.string(),
+  status: z.enum(['running', 'done', 'failed']),
+  logs: z.array(logLineSchema),
+  result: runResultSchema.optional(),
+});
+
 export const serverEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('graph'), graph: graphSchema }),
   z.object({ type: z.literal('ping') }),
+  /** The current or most recent run, sent on connect and whenever a run starts or finishes. */
+  z.object({ type: z.literal('run_state'), run: runSnapshotSchema.nullable() }),
+  z.object({ type: z.literal('run_log'), taskId: z.string(), line: logLineSchema }),
 ]);
 
 export type ApiError = z.infer<typeof apiErrorSchema>;
@@ -79,4 +107,7 @@ export type Edge = z.infer<typeof edgeSchema>;
 export type Graph = z.infer<typeof graphSchema>;
 export type NodeDetail = z.infer<typeof nodeDetailSchema>;
 export type NodeUpdate = z.infer<typeof nodeUpdateSchema>;
+export type LogLine = z.infer<typeof logLineSchema>;
+export type RunResult = z.infer<typeof runResultSchema>;
+export type RunSnapshot = z.infer<typeof runSnapshotSchema>;
 export type ServerEvent = z.infer<typeof serverEventSchema>;

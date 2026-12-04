@@ -4,6 +4,7 @@ import { graphSchema, serverEventSchema, type ServerEvent } from '@specflow/core
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { EventHub } from '../src/hub';
+import { TaskRunner } from '../src/runner/runner';
 import { VaultStore } from '../src/store';
 import { watchVault } from '../src/watcher';
 import { md, requirementMd, tempDir } from './helpers';
@@ -12,7 +13,9 @@ async function setup(files: Record<string, string>) {
   const root = await tempDir(files);
   const store = new VaultStore(root);
   const hub = new EventHub();
-  return { root, store, hub, app: createApp({ store, hub }) };
+  const config = { repoDir: root, agentCommand: 'claude', defaultTestCommand: 'pnpm test' };
+  const runner = new TaskRunner({ store, hub, config });
+  return { root, store, hub, app: createApp({ store, hub, runner }) };
 }
 
 const put = (raw: string, baseRaw?: string) => ({
@@ -87,7 +90,7 @@ describe('live updates', () => {
     await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
   });
 
-  it('streams the current graph, then a new one when a file changes', async () => {
+  it('streams the run state and graph, then a new graph when a file changes', async () => {
     const { app, root, store, hub } = await setup({ 'R-1.md': requirementMd('R-1') });
     cleanups.push(await watchVault(store, hub));
     const response = await app.request('/api/events');
@@ -101,6 +104,7 @@ describe('live updates', () => {
       return serverEventSchema.parse(JSON.parse(decoder.decode(value).replace(/^data: /, '')));
     };
 
+    expect(await next()).toEqual({ type: 'run_state', run: null });
     const first = await next();
     expect(first.type === 'graph' && first.graph.nodes).toHaveLength(1);
 

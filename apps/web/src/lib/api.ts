@@ -42,3 +42,11 @@ export async function saveNode(id: string, raw: string, baseRaw: string): Promis
   });
   return nodeDetailSchema.parse(body);
 }
+
+/**
+ * Starts a run and resolves when it ends. A run can outlast the request, so the UI follows
+ * progress and the outcome on the event stream and uses this only to learn that a run was refused.
+ */
+export async function runTask(id: string): Promise<void> {
+  await send(`/api/tasks/${encodeURIComponent(id)}/run`, { method: 'POST' });
+}

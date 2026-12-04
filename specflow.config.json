@@ -1,0 +1,6 @@
+{
+  "vaultDir": "examples/vault",
+  "repoDir": "examples/target-repo",
+  "agentCommand": "claude",
+  "defaultTestCommand": "pnpm test"
+}
